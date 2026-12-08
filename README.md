@@ -67,14 +67,14 @@ Two database roles exist locally:
 - **Entities** extend `common/persistence/BaseEntity`: UUIDv7 `id`, `version` (optimistic locking), `created_at`, `updated_at`.
   Every table needs those four columns in its Flyway migration.
 - **Request ids**: `X-Request-Id` is accepted or generated, echoed in the response, and present on every log line.
-- **Config**: add new settings to `config/TenantDeskProperties` rather than using `@Value`.
+- **Config**: add new settings to `config/TenantDeskProperties` or `config/AuthProperties` rather than using `@Value`.
 
 ## Multi-tenancy
 
 | Piece | Where |
 |---|---|
 | Tenant registry + admin API (`/api/admin/tenants`) | `tenant/Tenant`, `TenantAdminController`, `V1__create_tenants.sql` |
-| Which tenant a request belongs to | `tenant/TenantFilter` reads `X-Tenant-Id` → `TenantContext` (+ `tenantId` in logs) |
+| Which tenant a request belongs to | `tenant/TenantFilter` reads the signed token's `tenant_id` → `TenantContext` (+ `tenantId` in logs) |
 | Telling Postgres | `tenant/TenantAwareTransactionManager`: `set_config('app.current_tenant', id, true)` at every `BEGIN` |
 | Enforcement | Postgres RLS: `V2__row_level_security_support.sql`, `enable_tenant_isolation('<table>')` |
 | Tenant-owned entities | extend `tenant/TenantScopedEntity` (fills `tenant_id` on insert) |
@@ -82,15 +82,39 @@ Two database roles exist locally:
 Rules:
 - A new tenant-owned table follows the template in `src/main/resources/db/migration/README.md`.
 - Set the tenant **before** a transaction starts. Background jobs use `TenantContext.runAs(tenantId, ...)`.
+- Tenant-scoped repositories are annotated `@Transactional(readOnly = true)`, or custom query methods see no rows.
 - Without a tenant, tenant-scoped tables look empty and inserts fail: isolation fails closed.
 - Tests connect as `tenantdesk_app` (no superuser, no `BYPASSRLS`), exactly like production;
   `TenantIsolationTest` proves raw SQL can't cross tenants.
 
-Try it locally:
+## Authentication and roles
+
+Stateless JWT bearer tokens (HS256), issued by this app. Passwords are BCrypt-hashed.
+
+| Who | How they get a token | Can use |
+|---|---|---|
+| Platform admin (you, the operator) | `POST /api/auth/platform/login` with credentials from config | `/api/admin/**`, actuator |
+| Tenant `ADMIN` | `POST /api/signup` (creates the company) or `POST /api/auth/login` | everything in their tenant, manage users |
+| Tenant `AGENT` | `POST /api/auth/login` | list/view users (tickets in phase 4) |
+| Tenant `CUSTOMER` | `POST /api/auth/login` | `/api/me`, their own tickets (phase 4) |
+
+- The token carries `sub` (user id), `tenant_id` and `roles`; it expires after 15 minutes (8 hours locally).
+- The tenant comes only from the token. An `X-Tenant-Id` header is optional and must match it (`403 TENANT_MISMATCH`).
+- Suspending a tenant blocks its existing tokens immediately; a role change or disabled user applies at the next login.
+- All login failures return the same `401 INVALID_CREDENTIALS`.
+- URL rules live in `security/SecurityConfig`; per-endpoint role checks use `@PreAuthorize`.
+
+Try it locally (platform admin: `admin` / `local-admin-password`):
 ```bash
-curl -s -X POST localhost:8080/api/admin/tenants -H 'Content-Type: application/json' \
-     -d '{"name":"Acme","slug":"acme"}'
-curl -s localhost:8080/api/tenant -H 'X-Tenant-Id: <id from above>'
+# a company signs up and gets a token for its admin
+curl -s -X POST localhost:8080/api/signup -H 'Content-Type: application/json' \
+     -d '{"companyName":"Acme","slug":"acme","adminName":"Asha","email":"asha@acme.test","password":"correct-horse-battery"}'
+
+# later sign-ins
+curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+     -d '{"tenant":"acme","email":"asha@acme.test","password":"correct-horse-battery"}'
+
+curl -s localhost:8080/api/me -H "Authorization: Bearer <accessToken>"
 ```
 
 ## Deploying (once infra exists)

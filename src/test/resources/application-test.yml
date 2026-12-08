@@ -1,7 +1,16 @@
-# Datasource and Redis connection details are injected by Testcontainers (@ServiceConnection).
+# Datasource and Redis connection details are injected by Testcontainers (see TestcontainersConfiguration).
 spring:
   jpa:
     show-sql: false
   flyway:
     # real migrations + test-only tables (e.g. audited_test_entity for BaseEntityTest)
     locations: classpath:db/migration,classpath:db/testmigration
+
+tenantdesk:
+  auth:
+    jwt:
+      secret: test-signing-key-only-used-by-automated-tests-0123456789
+    platform-admin:
+      username: admin
+      # BCrypt of "local-admin-password"
+      password-hash: "{bcrypt}$2a$10$6ibmm8qNvdHy/CPkI3DYXOSeya3ynUF74a0pRBiuogoumFbtXDO5y"

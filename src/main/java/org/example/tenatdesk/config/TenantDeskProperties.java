@@ -20,12 +20,13 @@ public record TenantDeskProperties(
         @Valid @DefaultValue RateLimit rateLimit) {
 
     /**
-     * @param headerName    request header carrying the tenant id
-     * @param excludedPaths Ant-style path patterns that don't need a tenant (admin API, health checks)
+     * @param headerName    optional request header; if sent, it must match the tenant in the access token
+     * @param excludedPaths Ant-style path patterns that don't need a tenant (admin API, login, signup, health)
      */
     public record Tenancy(
             @NotBlank @DefaultValue("X-Tenant-Id") String headerName,
-            @NotNull @DefaultValue({"/actuator/**", "/api/admin/**", "/error"}) List<String> excludedPaths) {
+            @NotNull @DefaultValue({"/actuator/**", "/api/admin/**", "/api/auth/**", "/api/signup", "/error"})
+            List<String> excludedPaths) {
     }
 
     public record RateLimit(

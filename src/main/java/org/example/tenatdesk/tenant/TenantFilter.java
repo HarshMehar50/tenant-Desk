@@ -7,11 +7,12 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.example.tenatdesk.common.error.ApiException;
 import org.example.tenatdesk.common.error.ErrorCode;
 import org.example.tenatdesk.config.TenantDeskProperties;
+import org.example.tenatdesk.security.TokenClaims;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.PathMatcher;
 import org.springframework.util.StringUtils;
@@ -22,17 +23,20 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Resolves the tenant for every request (except {@code tenantdesk.tenancy.excluded-paths}) and puts it in
- * {@link TenantContext} and the logging context.
+ * Sets {@link TenantContext} from the verified access token's {@code tenant_id} claim.
  * <p>
- * Today the tenant comes from the {@code X-Tenant-Id} header. In phase 3 it will come from the
- * authenticated user's token instead, and this filter will move after the security filters.
+ * The tenant comes only from the signed token, never from something the client can freely choose.
+ * The optional {@code X-Tenant-Id} header is accepted as a safety check: if sent, it must match the token.
  * <p>
- * Errors are passed to the {@link HandlerExceptionResolver}, so they get the same JSON format as
- * errors thrown from controllers.
+ * Runs inside the Spring Security chain, right after the bearer token is verified (see SecurityConfig).
+ * It's deliberately not a {@code @Component}, so Spring Boot doesn't also register it as a plain servlet filter.
+ * <ul>
+ *   <li>No authentication: passes through; the URL rules then answer 401.</li>
+ *   <li>Token without a tenant (platform admin) on a tenant endpoint: 403.</li>
+ *   <li>Header differs from token: 403 TENANT_MISMATCH.</li>
+ *   <li>Tenant deleted or suspended: 404 / 403, effective immediately even for unexpired tokens.</li>
+ * </ul>
  */
-@Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 10)   // right after RequestIdFilter
 public class TenantFilter extends OncePerRequestFilter {
 
     public static final String MDC_KEY = "tenantId";
@@ -42,10 +46,10 @@ public class TenantFilter extends OncePerRequestFilter {
     private final HandlerExceptionResolver exceptionResolver;
     private final PathMatcher pathMatcher = new AntPathMatcher();
 
-    public TenantFilter(TenantDeskProperties properties,
+    public TenantFilter(TenantDeskProperties.Tenancy settings,
                         TenantRepository tenants,
-                        @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
-        this.settings = properties.tenancy();
+                        HandlerExceptionResolver exceptionResolver) {
+        this.settings = settings;
         this.tenants = tenants;
         this.exceptionResolver = exceptionResolver;
     }
@@ -59,9 +63,15 @@ public class TenantFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!(authentication instanceof JwtAuthenticationToken jwtAuthentication)) {
+            chain.doFilter(request, response);
+            return;
+        }
+
         Tenant tenant;
         try {
-            tenant = resolve(request.getHeader(settings.headerName()));
+            tenant = resolve(jwtAuthentication.getToken(), request.getHeader(settings.headerName()));
         } catch (ApiException ex) {
             exceptionResolver.resolveException(request, response, null, ex);
             return;
@@ -77,16 +87,18 @@ public class TenantFilter extends OncePerRequestFilter {
         }
     }
 
-    private Tenant resolve(String headerValue) {
-        if (!StringUtils.hasText(headerValue)) {
-            throw new ApiException(ErrorCode.TENANT_REQUIRED, "Missing %s header".formatted(settings.headerName()));
+    private Tenant resolve(Jwt token, String headerValue) {
+        String claim = token.getClaimAsString(TokenClaims.TENANT_ID);
+        if (claim == null) {
+            throw new ApiException(ErrorCode.FORBIDDEN, "This token is not bound to a tenant");
         }
-        UUID tenantId;
-        try {
-            tenantId = UUID.fromString(headerValue.strip());
-        } catch (IllegalArgumentException ex) {
-            throw new ApiException(ErrorCode.TENANT_REQUIRED, "%s must be a UUID".formatted(settings.headerName()));
+        UUID tenantId = UUID.fromString(claim);   // we signed it, so it's well-formed
+
+        if (StringUtils.hasText(headerValue) && !headerValue.strip().equalsIgnoreCase(claim)) {
+            throw new ApiException(ErrorCode.TENANT_MISMATCH,
+                    "%s does not match the signed-in tenant".formatted(settings.headerName()));
         }
+
         Tenant tenant = tenants.findById(tenantId)
                 .orElseThrow(() -> new ApiException(ErrorCode.TENANT_NOT_FOUND, "Unknown tenant"));
         if (!tenant.isActive()) {

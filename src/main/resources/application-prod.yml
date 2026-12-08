@@ -1,7 +1,13 @@
 # Production (EKS). Credentials come from AWS Secrets Manager; endpoints come from env vars set by Helm.
+#
+# Secrets (JSON key/value secrets; each key becomes a property):
+#   DB_SECRET_NAME   {"username": "...", "password": "..."}               the RLS-restricted app role
+#   APP_SECRET_NAME  {"jwt-secret": "<random, >= 32 chars>",
+#                     "platform-admin-username": "...",
+#                     "platform-admin-password-hash": "{bcrypt}$2a$..."}
 spring:
   config:
-    import: "aws-secretsmanager:${DB_SECRET_NAME:tenantdesk/prod/db}"
+    import: "aws-secretsmanager:${DB_SECRET_NAME:tenantdesk/prod/db};${APP_SECRET_NAME:tenantdesk/prod/app}"
   datasource:
     url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:tenantdesk}?sslmode=require
     # username/password are resolved from the secret's JSON keys "username" and "password"
@@ -25,6 +31,14 @@ spring:
         static: ${AWS_REGION:ap-south-1}
       secretsmanager:
         enabled: true
+
+tenantdesk:
+  auth:
+    jwt:
+      secret: ${jwt-secret}
+    platform-admin:
+      username: ${platform-admin-username:}
+      password-hash: ${platform-admin-password-hash:}
 
 logging:
   structured:

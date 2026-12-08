@@ -4,7 +4,7 @@ import org.example.tenatdesk.tenant.dto.TenantResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Tenant-scoped: returns the tenant the request was resolved to. */
+/** Tenant-scoped: returns the signed-in user's tenant. */
 @RestController
 public class CurrentTenantController {
 

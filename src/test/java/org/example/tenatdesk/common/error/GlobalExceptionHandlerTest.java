@@ -4,16 +4,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import org.example.tenatdesk.common.web.RequestIdFilter;
-import org.example.tenatdesk.tenant.TenantFilter;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.FilterType;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,14 +27,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// TenantFilter is excluded: these test endpoints aren't tenant-scoped, the handler is what's under test
-@WebMvcTest(controllers = GlobalExceptionHandlerTest.ThrowingController.class,
-        excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = TenantFilter.class))
-@Import(GlobalExceptionHandlerTest.ThrowingController.class)
+/**
+ * Tests the handler on its own: a standalone MockMvc with just the controller, the advice and the
+ * request-id filter. No Spring context and no security chain (security errors are covered by the API tests).
+ */
 class GlobalExceptionHandlerTest {
 
-    @Autowired
-    MockMvc mvc;
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(new ThrowingController())
+            .setControllerAdvice(new GlobalExceptionHandler())
+            .addFilters(new RequestIdFilter())
+            .build();
 
     @Test
     void apiExceptionBecomesProblemWithCodeAndRequestId() throws Exception {
@@ -103,6 +101,13 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void accessDeniedFromMethodSecurityIsForbiddenNotServerError() throws Exception {
+        mvc.perform(get("/test/denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
     void unknownRouteIsNotFound() throws Exception {
         mvc.perform(get("/does-not-exist"))
                 .andExpect(status().isNotFound())
@@ -133,6 +138,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/duplicate")
         String duplicate() {
             throw new DataIntegrityViolationException("duplicate key violates uk_secret_constraint");
+        }
+
+        @GetMapping("/test/denied")
+        String denied() {
+            throw new AccessDeniedException("no");
         }
 
         @GetMapping("/test/boom")
