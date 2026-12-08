@@ -18,6 +18,9 @@ public enum ErrorCode {
     CONFLICT(HttpStatus.CONFLICT),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+    TENANT_REQUIRED(HttpStatus.BAD_REQUEST),
+    TENANT_NOT_FOUND(HttpStatus.NOT_FOUND),
+    TENANT_SUSPENDED(HttpStatus.FORBIDDEN),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus status;

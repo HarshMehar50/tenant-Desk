@@ -23,6 +23,8 @@ spring:
     aws:
       region:
         static: ${AWS_REGION:ap-south-1}
+      secretsmanager:
+        enabled: true
 
 logging:
   structured:
