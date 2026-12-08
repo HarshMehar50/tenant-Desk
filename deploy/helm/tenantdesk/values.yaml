@@ -1,0 +1,77 @@
+# Default values. Environment-specific overrides go in values-<env>.yaml.
+replicaCount: 2
+
+image:
+  repository: 000000000000.dkr.ecr.ap-south-1.amazonaws.com/tenantdesk   # TODO: your ECR repo
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: ""
+  # IRSA / Pod Identity: role allowed to read the DB secret from Secrets Manager
+  annotations: {}
+    # eks.amazonaws.com/role-arn: arn:aws:iam::000000000000:role/tenantdesk-app
+
+springProfile: prod
+
+# Plain (non-secret) environment variables passed to the container
+env:
+  AWS_REGION: ap-south-1
+  DB_HOST: ""          # RDS endpoint
+  DB_PORT: "5432"
+  DB_NAME: tenantdesk
+  DB_SECRET_NAME: tenantdesk/prod/db
+  REDIS_HOST: ""       # ElastiCache primary endpoint
+  REDIS_PORT: "6379"
+  REDIS_TLS: "true"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: true
+  className: alb
+  host: api.example.com          # TODO: your Route 53 domain
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:000000000000:certificate/xxxx
+    # external-dns.alpha.kubernetes.io/hostname: api.example.com
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 768Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

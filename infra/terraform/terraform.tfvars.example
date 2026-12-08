@@ -1,0 +1,4 @@
+region        = "ap-south-1"
+environment   = "dev"
+domain_name   = "example.com"
+api_subdomain = "api"

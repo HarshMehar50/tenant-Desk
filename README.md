@@ -1,0 +1,78 @@
+# TenantDesk
+
+Multi-tenant helpdesk SaaS backend (a mini Freshdesk). Each company (tenant) has its own isolated data.
+
+## Target architecture
+
+```
+Route 53 (api.<domain>) ──► ALB (HTTPS, ACM cert) ──► EKS: tenantdesk pods (HPA)
+                                                         │          │
+                                         RDS PostgreSQL (RLS)   ElastiCache Redis
+                                                         │       (cache + per-tenant rate limits)
+                                             Secrets Manager (DB credentials, via IRSA)
+```
+
+| Concern | Choice |
+|---|---|
+| App | Spring Boot 4.2, Java 21 (virtual threads) |
+| Tenant isolation | PostgreSQL row-level security, `app.current_tenant` set per transaction |
+| Schema | Flyway (`src/main/resources/db/migration`) |
+| Rate limiting | Bucket4j on Redis, one bucket per tenant |
+| Secrets | AWS Secrets Manager via Spring Cloud AWS (`prod` profile) |
+| Deploy | Docker → ECR → EKS with the Helm chart in `deploy/helm/tenantdesk` |
+| Infra | Terraform in `infra/terraform` |
+
+## Layout
+
+```
+src/main/java/org/example/tenatdesk/
+  config/      Spring configuration
+  tenant/      tenant resolution, TenantContext, RLS session setup
+  ratelimit/   per-tenant rate limiting
+  user/        users and roles within a tenant
+  ticket/      helpdesk domain
+  common/      shared base classes, error handling
+src/main/resources/
+  application.yml          shared config
+  application-local.yml    docker-compose backing services
+  application-prod.yml     EKS + Secrets Manager
+  db/migration/            Flyway SQL
+docker/postgres/init.sql   creates the RLS-restricted app role locally
+deploy/helm/tenantdesk/    Deployment, Service, ALB Ingress, HPA, PDB, ServiceAccount (IRSA)
+infra/terraform/           VPC, EKS, RDS, ElastiCache, Secrets, Route 53, ACM (skeleton)
+```
+
+## Local development
+
+Prerequisites: JDK 21, Docker Desktop.
+
+```bash
+docker compose up -d          # Postgres 17 + Redis 7
+./mvnw spring-boot:run        # runs with the "local" profile
+curl localhost:8080/actuator/health
+```
+
+Tests use Testcontainers, so Docker must be running: `./mvnw verify`.
+
+Two database roles exist locally:
+- `tenantdesk_owner` owns the tables and runs Flyway migrations.
+- `tenantdesk_app` is what the app connects as. It is not the owner and has no `BYPASSRLS`, so RLS policies apply to it.
+
+## Deploying (once infra exists)
+
+```bash
+docker build -t <ecr-repo>/tenantdesk:<tag> . && docker push <ecr-repo>/tenantdesk:<tag>
+helm upgrade --install tenantdesk deploy/helm/tenantdesk \
+  -f deploy/helm/tenantdesk/values-dev.yaml --set image.tag=<tag>
+```
+
+Cluster add-ons the chart depends on: AWS Load Balancer Controller, metrics-server (for the HPA), and optionally external-dns.
+
+## Roadmap
+
+1. Tenant table and tenant resolution (header → later JWT claim / subdomain)
+2. RLS policies plus a `SET LOCAL app.current_tenant` hook on each transaction
+3. Authentication (Spring Security + JWT / Cognito)
+4. Tickets, comments, users
+5. Per-tenant rate limiting (Bucket4j + Redis), plan-based limits
+6. Terraform modules, then CI/CD (build → ECR → helm upgrade)

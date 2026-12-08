@@ -1,0 +1,25 @@
+# Local development: backing services come from docker-compose.yml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/tenantdesk
+    username: tenantdesk_app
+    password: tenantdesk_app
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  flyway:
+    # migrations run as the table owner; the app itself connects as the RLS-restricted role
+    user: tenantdesk_owner
+    password: tenantdesk_owner
+  jpa:
+    show-sql: true
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.example.tenatdesk: DEBUG

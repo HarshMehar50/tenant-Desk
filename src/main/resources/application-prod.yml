@@ -1,0 +1,30 @@
+# Production (EKS). Credentials come from AWS Secrets Manager; endpoints come from env vars set by Helm.
+spring:
+  config:
+    import: "aws-secretsmanager:${DB_SECRET_NAME:tenantdesk/prod/db}"
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME:tenantdesk}?sslmode=require
+    # username/password are resolved from the secret's JSON keys "username" and "password"
+    username: ${username}
+    password: ${password}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  flyway:
+    # TODO: point at a separate owner/migration secret instead of the app credentials
+    user: ${FLYWAY_USER:${username}}
+    password: ${FLYWAY_PASSWORD:${password}}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      ssl:
+        enabled: ${REDIS_TLS:true}
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:ap-south-1}
+
+logging:
+  structured:
+    format:
+      console: ecs              # JSON logs for CloudWatch / Fluent Bit

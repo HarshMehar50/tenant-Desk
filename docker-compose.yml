@@ -1,0 +1,45 @@
+# Local backing services. Start with: docker compose up -d
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tenantdesk-postgres
+    environment:
+      POSTGRES_DB: tenantdesk
+      POSTGRES_USER: tenantdesk_owner
+      POSTGRES_PASSWORD: tenantdesk_owner
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenantdesk_owner -d tenantdesk"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: tenantdesk-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # Optional: run the app itself in a container too: docker compose --profile app up --build
+  app:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tenantdesk
+      SPRING_DATA_REDIS_HOST: redis
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

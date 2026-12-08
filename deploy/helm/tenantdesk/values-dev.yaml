@@ -1,0 +1,9 @@
+replicaCount: 1
+autoscaling:
+  enabled: false
+podDisruptionBudget:
+  enabled: false
+ingress:
+  host: dev-api.example.com
+env:
+  DB_SECRET_NAME: tenantdesk/dev/db

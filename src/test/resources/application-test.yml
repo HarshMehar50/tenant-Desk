@@ -1,0 +1,4 @@
+# Datasource and Redis connection details are injected by Testcontainers (@ServiceConnection).
+spring:
+  jpa:
+    show-sql: false
