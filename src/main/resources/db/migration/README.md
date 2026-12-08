@@ -17,7 +17,10 @@ SELECT enable_tenant_isolation('tickets');
 GRANT SELECT, INSERT, UPDATE, DELETE ON tickets TO ${app_role};
 ```
 
-The JPA entity extends `tenant.TenantScopedEntity`.
+The JPA entity extends `tenant.TenantScopedEntity`, and its repository interface is annotated
+`@Transactional(readOnly = true)`. Spring Data doesn't make custom query methods (`findByEmail`, ...)
+transactional on its own, and outside a transaction the tenant never reaches Postgres, so the query
+silently returns nothing (see `UserRepository`).
 
 ## How isolation works
 

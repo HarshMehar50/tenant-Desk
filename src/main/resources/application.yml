@@ -50,12 +50,19 @@ logging:
 # Application-specific settings, bound to config/TenantDeskProperties
 tenantdesk:
   tenancy:
-    header-name: X-Tenant-Id
-    # requests to these paths don't need a tenant (platform admin, health checks)
+    header-name: X-Tenant-Id   # optional; when sent it must match the tenant in the access token
+    # requests to these paths don't need a tenant (platform admin, login, signup, health checks)
     excluded-paths:
       - /actuator/**
       - /api/admin/**
+      - /api/auth/**
+      - /api/signup
       - /error
+  auth:
+    jwt:
+      # secret: no default on purpose; set per profile (prod: from AWS Secrets Manager)
+      issuer: tenantdesk
+      access-token-ttl: 15m
   rate-limit:
     enabled: true
     default-requests-per-minute: 120

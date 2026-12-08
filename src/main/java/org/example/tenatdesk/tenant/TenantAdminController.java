@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /**
  * Platform administration of tenants. Not tenant-scoped (see {@code tenantdesk.tenancy.excluded-paths}).
- * TODO (phase 3): restrict to platform admins.
+ * Only the platform admin can call it: {@code /api/admin/**} requires ROLE_PLATFORM_ADMIN (SecurityConfig).
  */
 @RestController
 @RequestMapping("/api/admin/tenants")

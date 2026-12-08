@@ -7,3 +7,4 @@ ingress:
   host: dev-api.example.com
 env:
   DB_SECRET_NAME: tenantdesk/dev/db
+  APP_SECRET_NAME: tenantdesk/dev/app

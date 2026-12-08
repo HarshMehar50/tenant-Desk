@@ -22,6 +22,7 @@ env:
   DB_PORT: "5432"
   DB_NAME: tenantdesk
   DB_SECRET_NAME: tenantdesk/prod/db
+  APP_SECRET_NAME: tenantdesk/prod/app   # jwt-secret, platform-admin-username, platform-admin-password-hash
   REDIS_HOST: ""       # ElastiCache primary endpoint
   REDIS_PORT: "6379"
   REDIS_TLS: "true"

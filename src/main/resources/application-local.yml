@@ -23,3 +23,13 @@ management:
 logging:
   level:
     org.example.tenatdesk: DEBUG
+
+tenantdesk:
+  auth:
+    jwt:
+      secret: local-dev-signing-key-NOT-for-production-0123456789
+      access-token-ttl: 8h          # long-lived tokens are convenient locally
+    platform-admin:
+      username: admin
+      # BCrypt of "local-admin-password" (local development only)
+      password-hash: "{bcrypt}$2a$10$6ibmm8qNvdHy/CPkI3DYXOSeya3ynUF74a0pRBiuogoumFbtXDO5y"
