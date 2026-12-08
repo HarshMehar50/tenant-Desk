@@ -33,7 +33,11 @@ management:
         enabled: true             # /actuator/health/liveness and /readiness for k8s
       show-details: never
 
-# Application-specific settings (bind these to a @ConfigurationProperties class later)
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "   # request id on every console log line
+
+# Application-specific settings, bound to config/TenantDeskProperties
 tenantdesk:
   tenancy:
     header-name: X-Tenant-Id

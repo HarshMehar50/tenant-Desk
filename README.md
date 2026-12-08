@@ -58,6 +58,17 @@ Two database roles exist locally:
 - `tenantdesk_owner` owns the tables and runs Flyway migrations.
 - `tenantdesk_app` is what the app connects as. It is not the owner and has no `BYPASSRLS`, so RLS policies apply to it.
 
+## Conventions
+
+- **Errors** are RFC 9457 problem responses (`application/problem+json`) from `common/error/GlobalExceptionHandler`,
+  always with `code` (stable, from `ErrorCode`), `requestId` and `timestamp`; validation errors add `errors[]`.
+  Throw `ResourceNotFoundException`, `ConflictException` or `ApiException(ErrorCode, message)`, never return error bodies by hand.
+  Messages are shown to clients, so keep SQL and internal details out of them.
+- **Entities** extend `common/persistence/BaseEntity`: UUIDv7 `id`, `version` (optimistic locking), `created_at`, `updated_at`.
+  Every table needs those four columns in its Flyway migration.
+- **Request ids**: `X-Request-Id` is accepted or generated, echoed in the response, and present on every log line.
+- **Config**: add new settings to `config/TenantDeskProperties` rather than using `@Value`.
+
 ## Deploying (once infra exists)
 
 ```bash
