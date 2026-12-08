@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -77,6 +78,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     ResponseEntity<Object> handleOptimisticLock(ObjectOptimisticLockingFailureException ex, WebRequest request) {
         return problem(ErrorCode.CONFLICT, "The resource was modified by someone else; reload and retry", request);
+    }
+
+    /** Unknown property in a {@code ?sort=} parameter. */
+    @ExceptionHandler(PropertyReferenceException.class)
+    ResponseEntity<Object> handleBadSort(PropertyReferenceException ex, WebRequest request) {
+        return problem(ErrorCode.BAD_REQUEST, "Cannot sort by '%s'".formatted(ex.getPropertyName()), request);
     }
 
     @ExceptionHandler(Exception.class)

@@ -16,6 +16,16 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    placeholders:
+      app_role: tenantdesk_app     # role the app connects as; migrations GRANT to it
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+  cloud:
+    aws:
+      secretsmanager:
+        enabled: false             # only the prod profile talks to AWS
 
 server:
   port: 8080
@@ -35,12 +45,17 @@ management:
 
 logging:
   pattern:
-    correlation: "[%X{requestId:-}] "   # request id on every console log line
+    correlation: "[%X{requestId:-},%X{tenantId:-}] "   # request id and tenant id on every console log line
 
 # Application-specific settings, bound to config/TenantDeskProperties
 tenantdesk:
   tenancy:
     header-name: X-Tenant-Id
+    # requests to these paths don't need a tenant (platform admin, health checks)
+    excluded-paths:
+      - /actuator/**
+      - /api/admin/**
+      - /error
   rate-limit:
     enabled: true
     default-requests-per-minute: 120

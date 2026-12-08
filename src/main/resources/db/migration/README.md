@@ -1,9 +1,29 @@
-Flyway migrations: `V<n>__<description>.sql`, e.g. `V1__create_tenants.sql`.
+Flyway migrations: `V<n>__<description>.sql`, e.g. `V3__create_tickets.sql`. Never edit one that has been applied.
 
-Row-level security plan:
-- Every tenant-owned table gets a `tenant_id uuid not null` column.
-- `ALTER TABLE ... ENABLE ROW LEVEL SECURITY; ALTER TABLE ... FORCE ROW LEVEL SECURITY;`
-- Policy: `USING (tenant_id = current_setting('app.current_tenant')::uuid)`
-- The app connects as `tenantdesk_app` (no BYPASSRLS, not the table owner) and runs
-  `SET LOCAL app.current_tenant = '<id>'` at the start of each transaction.
-- Migrations run as the owner role (`tenantdesk_owner`).
+## Template for a tenant-scoped table
+
+```sql
+CREATE TABLE tickets (
+    id         uuid        PRIMARY KEY,
+    version    bigint      NOT NULL,
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    tenant_id  uuid        NOT NULL REFERENCES tenants (id),
+    -- ... feature columns ...
+);
+CREATE INDEX ix_tickets_tenant ON tickets (tenant_id);   -- every RLS query filters on it
+
+SELECT enable_tenant_isolation('tickets');
+GRANT SELECT, INSERT, UPDATE, DELETE ON tickets TO ${app_role};
+```
+
+The JPA entity extends `tenant.TenantScopedEntity`.
+
+## How isolation works
+
+- `V2__row_level_security_support.sql` defines `current_tenant_id()` and `enable_tenant_isolation(table)`.
+- The policy is `tenant_id = current_tenant_id()` for both reads (`USING`) and writes (`WITH CHECK`).
+- The app connects as `tenantdesk_app`: it doesn't own the tables and has no `BYPASSRLS`. Migrations run as the owner.
+- `TenantAwareTransactionManager` runs `set_config('app.current_tenant', <id>, true)` at the start of every transaction.
+- No tenant set means no rows visible and every insert rejected.
+- `${app_role}` is a Flyway placeholder (`spring.flyway.placeholders.app_role`).

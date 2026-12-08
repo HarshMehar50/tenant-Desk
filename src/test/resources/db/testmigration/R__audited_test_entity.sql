@@ -6,3 +6,5 @@ CREATE TABLE IF NOT EXISTS audited_test_entity (
     updated_at timestamptz NOT NULL,
     name       varchar(255)
 );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON audited_test_entity TO ${app_role};

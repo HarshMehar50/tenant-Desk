@@ -69,6 +69,30 @@ Two database roles exist locally:
 - **Request ids**: `X-Request-Id` is accepted or generated, echoed in the response, and present on every log line.
 - **Config**: add new settings to `config/TenantDeskProperties` rather than using `@Value`.
 
+## Multi-tenancy
+
+| Piece | Where |
+|---|---|
+| Tenant registry + admin API (`/api/admin/tenants`) | `tenant/Tenant`, `TenantAdminController`, `V1__create_tenants.sql` |
+| Which tenant a request belongs to | `tenant/TenantFilter` reads `X-Tenant-Id` → `TenantContext` (+ `tenantId` in logs) |
+| Telling Postgres | `tenant/TenantAwareTransactionManager`: `set_config('app.current_tenant', id, true)` at every `BEGIN` |
+| Enforcement | Postgres RLS: `V2__row_level_security_support.sql`, `enable_tenant_isolation('<table>')` |
+| Tenant-owned entities | extend `tenant/TenantScopedEntity` (fills `tenant_id` on insert) |
+
+Rules:
+- A new tenant-owned table follows the template in `src/main/resources/db/migration/README.md`.
+- Set the tenant **before** a transaction starts. Background jobs use `TenantContext.runAs(tenantId, ...)`.
+- Without a tenant, tenant-scoped tables look empty and inserts fail: isolation fails closed.
+- Tests connect as `tenantdesk_app` (no superuser, no `BYPASSRLS`), exactly like production;
+  `TenantIsolationTest` proves raw SQL can't cross tenants.
+
+Try it locally:
+```bash
+curl -s -X POST localhost:8080/api/admin/tenants -H 'Content-Type: application/json' \
+     -d '{"name":"Acme","slug":"acme"}'
+curl -s localhost:8080/api/tenant -H 'X-Tenant-Id: <id from above>'
+```
+
 ## Deploying (once infra exists)
 
 ```bash

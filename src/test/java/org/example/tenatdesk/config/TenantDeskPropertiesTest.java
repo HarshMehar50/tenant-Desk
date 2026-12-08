@@ -20,6 +20,7 @@ class TenantDeskPropertiesTest {
         runner.run(context -> {
             TenantDeskProperties props = context.getBean(TenantDeskProperties.class);
             assertThat(props.tenancy().headerName()).isEqualTo("X-Tenant-Id");
+            assertThat(props.tenancy().excludedPaths()).contains("/actuator/**", "/api/admin/**");
             assertThat(props.rateLimit().enabled()).isTrue();
             assertThat(props.rateLimit().defaultRequestsPerMinute()).isEqualTo(120);
         });
