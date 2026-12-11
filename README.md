@@ -95,8 +95,8 @@ Stateless JWT bearer tokens (HS256), issued by this app. Passwords are BCrypt-ha
 |---|---|---|
 | Platform admin (you, the operator) | `POST /api/auth/platform/login` with credentials from config | `/api/admin/**`, actuator |
 | Tenant `ADMIN` | `POST /api/signup` (creates the company) or `POST /api/auth/login` | everything in their tenant, manage users |
-| Tenant `AGENT` | `POST /api/auth/login` | list/view users (tickets in phase 4) |
-| Tenant `CUSTOMER` | `POST /api/auth/login` | `/api/me`, their own tickets (phase 4) |
+| Tenant `AGENT` | `POST /api/auth/login` | list/view users, work on all tickets |
+| Tenant `CUSTOMER` | `POST /api/auth/login` | `/api/me`, their own tickets and public replies |
 
 - The token carries `sub` (user id), `tenant_id` and `roles`; it expires after 15 minutes (8 hours locally).
 - The tenant comes only from the token. An `X-Tenant-Id` header is optional and must match it (`403 TENANT_MISMATCH`).
@@ -116,6 +116,33 @@ curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json
 
 curl -s localhost:8080/api/me -H "Authorization: Bearer <accessToken>"
 ```
+
+## Tickets
+
+Tickets are addressed by their per-company number: `/api/tickets/42` is ticket #42 of the caller's company.
+
+| Endpoint | Who | Notes |
+|---|---|---|
+| `POST /api/tickets` | everyone | customers open for themselves; staff may pass `requesterId` |
+| `GET /api/tickets` | everyone | customers only see their own. Filters: `status`, `priority` (repeatable), `assignee=me\|none\|<id>`, `requesterId`, `q` (subject search). Sort: `number`, `createdAt`, `updatedAt` |
+| `GET /api/tickets/{n}` | everyone | another customer's ticket → 404 |
+| `PATCH /api/tickets/{n}` | staff | `subject`, `description`, `status`, `priority`; optional `version` → 409 if stale |
+| `PUT /api/tickets/{n}/assignee` | staff | `{"assigneeId": "<agent or admin>"}` or `null` to unassign |
+| `DELETE /api/tickets/{n}` | admin | comments are deleted too; audit history stays |
+| `GET/POST /api/tickets/{n}/comments` | everyone | `internal: true` = staff-only note, never shown to customers |
+| `GET /api/tickets/{n}/history` | staff | audit trail of the ticket |
+| `GET /api/audit-events` | admin | whole company's audit log; filters `entityType`, `entityId`, `actorId` |
+
+Status lifecycle: `OPEN ⇄ PENDING ⇄ RESOLVED → CLOSED` (final). A customer reply to a RESOLVED ticket reopens it.
+
+Design notes:
+- **Numbers** come from a per-tenant counter row (`ticket_counters`) locked during the insert: no duplicates under
+  concurrency, no gaps on rollback, companies don't block each other (`TicketNumberAllocatorTest`).
+- **Cross-tenant references are impossible in the database**: foreign keys include `tenant_id`
+  (`(tenant_id, assignee_id) → users (tenant_id, id)`), because Postgres checks plain FKs without RLS.
+- **Audit log** (`audit_events`) is written in the same transaction as the change, one row per changed field,
+  and is append-only: the app's DB role can't UPDATE or DELETE it.
+- A disabled user's token stops working for ticket operations immediately (the user is reloaded per request).
 
 ## Deploying (once infra exists)
 

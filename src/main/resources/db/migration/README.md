@@ -12,6 +12,9 @@ CREATE TABLE tickets (
     -- ... feature columns ...
 );
 CREATE INDEX ix_tickets_tenant ON tickets (tenant_id);   -- every RLS query filters on it
+-- References to other tenant-scoped rows include tenant_id, because Postgres checks foreign keys
+-- WITHOUT RLS: a plain FK would accept another company's row.
+--   CONSTRAINT fk_x_user FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id)
 
 SELECT enable_tenant_isolation('tickets');
 GRANT SELECT, INSERT, UPDATE, DELETE ON tickets TO ${app_role};
