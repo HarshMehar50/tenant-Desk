@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Public endpoints. TODO (phase 5): rate-limit by IP and account to slow down password guessing.
+ * Public endpoints, rate-limited per client IP (RateLimitFilter) to slow down password guessing.
  */
 @RestController
 @RequestMapping("/api/auth")

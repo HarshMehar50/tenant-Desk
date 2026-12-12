@@ -1,6 +1,7 @@
 package org.example.tenatdesk.config;
 
 import jakarta.validation.Valid;
+import org.example.tenatdesk.tenant.TenantPlan;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -29,8 +30,24 @@ public record TenantDeskProperties(
             List<String> excludedPaths) {
     }
 
+    /**
+     * Token-bucket limits, refilled continuously over one minute.
+     *
+     * @param freePlanPerMinute        requests per minute for a FREE tenant (all its users together)
+     * @param proPlanPerMinute         requests per minute for a PRO tenant
+     * @param authPerMinutePerIp       login/signup attempts per minute per client IP (slows password guessing)
+     */
     public record RateLimit(
             @DefaultValue("true") boolean enabled,
-            @Positive @DefaultValue("120") int defaultRequestsPerMinute) {
+            @Positive @DefaultValue("60") int freePlanPerMinute,
+            @Positive @DefaultValue("600") int proPlanPerMinute,
+            @Positive @DefaultValue("10") int authPerMinutePerIp) {
+
+        public int perMinute(TenantPlan plan) {
+            return switch (plan) {
+                case FREE -> freePlanPerMinute;
+                case PRO -> proPlanPerMinute;
+            };
+        }
     }
 }

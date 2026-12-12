@@ -22,6 +22,12 @@ spring:
     web:
       pageable:
         max-page-size: 100
+    redis:
+      # fail fast when Redis is unreachable: cache and rate limiting then fall back (see CacheConfig, RateLimiter)
+      timeout: 500ms
+      connect-timeout: 1s
+  cache:
+    type: redis
   cloud:
     aws:
       secretsmanager:
@@ -65,4 +71,6 @@ tenantdesk:
       access-token-ttl: 15m
   rate-limit:
     enabled: true
-    default-requests-per-minute: 120
+    free-plan-per-minute: 60       # per tenant, all its users together
+    pro-plan-per-minute: 600
+    auth-per-minute-per-ip: 10     # login + signup attempts per client IP

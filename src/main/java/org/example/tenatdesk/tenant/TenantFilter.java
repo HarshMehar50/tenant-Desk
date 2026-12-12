@@ -36,18 +36,21 @@ import java.util.UUID;
  *   <li>Header differs from token: 403 TENANT_MISMATCH.</li>
  *   <li>Tenant deleted or suspended: 404 / 403, effective immediately even for unexpired tokens.</li>
  * </ul>
+ * The tenant is read through {@link TenantLookup} (cached in Redis) and stored in the request attribute
+ * {@link #TENANT_ATTRIBUTE} for later filters, e.g. the rate limiter needs the plan.
  */
 public class TenantFilter extends OncePerRequestFilter {
 
     public static final String MDC_KEY = "tenantId";
+    public static final String TENANT_ATTRIBUTE = TenantFilter.class.getName() + ".tenant";
 
     private final TenantDeskProperties.Tenancy settings;
-    private final TenantRepository tenants;
+    private final TenantLookup tenants;
     private final HandlerExceptionResolver exceptionResolver;
     private final PathMatcher pathMatcher = new AntPathMatcher();
 
     public TenantFilter(TenantDeskProperties.Tenancy settings,
-                        TenantRepository tenants,
+                        TenantLookup tenants,
                         HandlerExceptionResolver exceptionResolver) {
         this.settings = settings;
         this.tenants = tenants;
@@ -69,7 +72,7 @@ public class TenantFilter extends OncePerRequestFilter {
             return;
         }
 
-        Tenant tenant;
+        TenantSnapshot tenant;
         try {
             tenant = resolve(jwtAuthentication.getToken(), request.getHeader(settings.headerName()));
         } catch (ApiException ex) {
@@ -77,8 +80,9 @@ public class TenantFilter extends OncePerRequestFilter {
             return;
         }
 
-        TenantContext.set(tenant.getId());
-        MDC.put(MDC_KEY, tenant.getId().toString());
+        request.setAttribute(TENANT_ATTRIBUTE, tenant);
+        TenantContext.set(tenant.id());
+        MDC.put(MDC_KEY, tenant.id().toString());
         try {
             chain.doFilter(request, response);
         } finally {
@@ -87,7 +91,7 @@ public class TenantFilter extends OncePerRequestFilter {
         }
     }
 
-    private Tenant resolve(Jwt token, String headerValue) {
+    private TenantSnapshot resolve(Jwt token, String headerValue) {
         String claim = token.getClaimAsString(TokenClaims.TENANT_ID);
         if (claim == null) {
             throw new ApiException(ErrorCode.FORBIDDEN, "This token is not bound to a tenant");
@@ -99,8 +103,10 @@ public class TenantFilter extends OncePerRequestFilter {
                     "%s does not match the signed-in tenant".formatted(settings.headerName()));
         }
 
-        Tenant tenant = tenants.findById(tenantId)
-                .orElseThrow(() -> new ApiException(ErrorCode.TENANT_NOT_FOUND, "Unknown tenant"));
+        TenantSnapshot tenant = tenants.find(tenantId);
+        if (tenant == null) {
+            throw new ApiException(ErrorCode.TENANT_NOT_FOUND, "Unknown tenant");
+        }
         if (!tenant.isActive()) {
             throw new ApiException(ErrorCode.TENANT_SUSPENDED, "Tenant is suspended");
         }

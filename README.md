@@ -144,6 +144,36 @@ Design notes:
   and is append-only: the app's DB role can't UPDATE or DELETE it.
 - A disabled user's token stops working for ticket operations immediately (the user is reloaded per request).
 
+## Plans, caching and rate limits
+
+Every tenant has a plan, `FREE` (default) or `PRO`. A platform admin changes it with
+`PUT /api/admin/tenants/{id}/plan {"plan": "PRO"}`, and the change applies from the tenant's next request.
+
+| Limit | Default | Key (Redis) |
+|---|---|---|
+| FREE tenant, all users together | 60 req/min | `tenantdesk:rl:tenant:<id>:60` |
+| PRO tenant | 600 req/min | `tenantdesk:rl:tenant:<id>:600` |
+| `POST /api/auth/login`, `/api/auth/platform/login`, `/api/signup` | 10 req/min per client IP | `tenantdesk:rl:auth-ip:<ip>:10` |
+
+- Token buckets (Bucket4j) are stored in Redis, so all pods share one count. Bursts are allowed up to the limit,
+  then tokens refill steadily. Idle buckets expire on their own.
+- Limited responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A rejected request gets
+  `429` with `code: RATE_LIMITED` and `Retry-After: <seconds>`.
+- Health checks and platform-admin endpoints aren't limited.
+- Configure with `tenantdesk.rate-limit.*`. `enabled: false` removes the filter entirely, and the test profile
+  does this; `RateLimitApiTest` turns it on with tiny limits.
+- **Fail-open**: if Redis is unreachable the request is allowed and a warning is logged.
+
+The tenant lookup done on every request is cached in Redis (`tenantdesk:cache:tenants::<id>`, JSON, 5-minute TTL).
+Suspend, activate and plan changes evict the entry after commit, so all pods see them immediately. If Redis is
+down, the cache falls back to the database.
+
+## Tests
+
+`./mvnw test` needs Docker. All test classes share **one** Postgres and **one** Redis container, started once
+per run (`TestcontainersConfiguration`). At most 4 Spring contexts are kept alive (`src/test/resources/spring.properties`),
+which keeps memory in check. Tests never assume an empty database: each creates its own uniquely named tenants.
+
 ## Deploying (once infra exists)
 
 ```bash
@@ -160,5 +190,7 @@ Cluster add-ons the chart depends on: AWS Load Balancer Controller, metrics-serv
 2. RLS policies plus a `SET LOCAL app.current_tenant` hook on each transaction
 3. Authentication (Spring Security + JWT / Cognito)
 4. Tickets, comments, users
-5. Per-tenant rate limiting (Bucket4j + Redis), plan-based limits
-6. Terraform modules, then CI/CD (build → ECR → helm upgrade)
+5. ~~Per-tenant rate limiting (Bucket4j + Redis), plan-based limits, Redis caching~~ (done)
+6. Observability, OpenAPI, Docker image, Helm on kind
+7. Terraform for the AWS infrastructure
+8. CI/CD (build → ECR → helm upgrade) and load testing

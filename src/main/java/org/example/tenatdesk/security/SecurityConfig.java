@@ -6,7 +6,10 @@ import org.example.tenatdesk.common.error.ApiException;
 import org.example.tenatdesk.common.error.ErrorCode;
 import org.example.tenatdesk.config.TenantDeskProperties;
 import org.example.tenatdesk.tenant.TenantFilter;
-import org.example.tenatdesk.tenant.TenantRepository;
+import org.example.tenatdesk.ratelimit.RateLimitFilter;
+import org.example.tenatdesk.ratelimit.RateLimiter;
+import org.example.tenatdesk.tenant.TenantLookup;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,7 +32,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 /**
  * Stateless API security.
  * <pre>
- * request ─► RequestIdFilter ─► [security chain: bearer token ─► TenantFilter ─► URL rules] ─► controller (@PreAuthorize)
+ * request ─► RequestIdFilter ─► [security chain: bearer token ─► TenantFilter ─► RateLimitFilter ─► URL rules]
+ *         ─► controller (@PreAuthorize)
  * </pre>
  * <ul>
  *   <li>Public: login, signup, health/info.</li>
@@ -47,7 +51,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http,
                                     TenantDeskProperties properties,
-                                    TenantRepository tenantRepository,
+                                    TenantLookup tenantLookup,
+                                    ObjectProvider<RateLimiter> rateLimiter,
                                     @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver)
             throws Exception {
         AuthenticationEntryPoint unauthorized = (request, response, ex) -> {
@@ -78,8 +83,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler(forbidden))
                 // after the token is verified, before URL authorization
-                .addFilterAfter(new TenantFilter(properties.tenancy(), tenantRepository, resolver),
+                .addFilterAfter(new TenantFilter(properties.tenancy(), tenantLookup, resolver),
                         BearerTokenAuthenticationFilter.class);
+        // absent when tenantdesk.rate-limit.enabled=false
+        rateLimiter.ifAvailable(limiter -> http.addFilterAfter(
+                new RateLimitFilter(limiter, properties.rateLimit(), resolver), TenantFilter.class));
         return http.build();
     }
 
