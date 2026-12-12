@@ -3,6 +3,7 @@ package org.example.tenatdesk.tenant;
 import org.example.tenatdesk.common.error.ConflictException;
 import org.example.tenatdesk.common.error.ResourceNotFoundException;
 import org.example.tenatdesk.tenant.dto.CreateTenantRequest;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,14 @@ public class TenantService {
         return tenants.findAll(pageable);
     }
 
+    /*
+     * Changes below evict the tenant from the Redis cache (TenantLookup). The cache manager is
+     * transaction-aware, so the eviction happens only after COMMIT: no request can re-cache the old
+     * state in between.
+     */
+
     @Transactional
+    @CacheEvict(cacheNames = TenantLookup.CACHE, key = "#id")
     public Tenant suspend(UUID id) {
         Tenant tenant = get(id);
         tenant.suspend();
@@ -45,9 +53,18 @@ public class TenantService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = TenantLookup.CACHE, key = "#id")
     public Tenant activate(UUID id) {
         Tenant tenant = get(id);
         tenant.activate();
+        return tenant;
+    }
+
+    @Transactional
+    @CacheEvict(cacheNames = TenantLookup.CACHE, key = "#id")
+    public Tenant changePlan(UUID id, TenantPlan plan) {
+        Tenant tenant = get(id);
+        tenant.changePlan(plan);
         return tenant;
     }
 }

@@ -2,6 +2,7 @@ package org.example.tenatdesk.tenant;
 
 import jakarta.validation.Valid;
 import org.example.tenatdesk.common.web.PageResponse;
+import org.example.tenatdesk.tenant.dto.ChangePlanRequest;
 import org.example.tenatdesk.tenant.dto.CreateTenantRequest;
 import org.example.tenatdesk.tenant.dto.TenantResponse;
 import org.springframework.data.domain.Pageable;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -58,5 +60,11 @@ public class TenantAdminController {
     @PostMapping("/{id}/activate")
     TenantResponse activate(@PathVariable UUID id) {
         return TenantResponse.from(tenantService.activate(id));
+    }
+
+    /** Takes effect on the tenant's next request (the cache entry is evicted, the rate limit follows the plan). */
+    @PutMapping("/{id}/plan")
+    TenantResponse changePlan(@PathVariable UUID id, @Valid @RequestBody ChangePlanRequest request) {
+        return TenantResponse.from(tenantService.changePlan(id, request.plan()));
     }
 }

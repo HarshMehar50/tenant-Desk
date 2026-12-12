@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Public self-service signup. TODO (phase 5): rate-limit and add bot protection. */
+/** Public self-service signup, rate-limited per client IP (RateLimitFilter). TODO: bot protection (CAPTCHA). */
 @RestController
 public class SignupController {
 

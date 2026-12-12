@@ -7,6 +7,9 @@ spring:
     locations: classpath:db/migration,classpath:db/testmigration
 
 tenantdesk:
+  # Most tests send many requests from one IP and tenant; RateLimitApiTest turns limiting on with small limits.
+  rate-limit:
+    enabled: false
   auth:
     jwt:
       secret: test-signing-key-only-used-by-automated-tests-0123456789

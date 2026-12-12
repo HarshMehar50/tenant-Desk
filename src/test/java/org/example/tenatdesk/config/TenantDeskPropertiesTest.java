@@ -1,5 +1,6 @@
 package org.example.tenatdesk.config;
 
+import org.example.tenatdesk.tenant.TenantPlan;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -22,7 +23,9 @@ class TenantDeskPropertiesTest {
             assertThat(props.tenancy().headerName()).isEqualTo("X-Tenant-Id");
             assertThat(props.tenancy().excludedPaths()).contains("/actuator/**", "/api/admin/**");
             assertThat(props.rateLimit().enabled()).isTrue();
-            assertThat(props.rateLimit().defaultRequestsPerMinute()).isEqualTo(120);
+            assertThat(props.rateLimit().perMinute(TenantPlan.FREE)).isEqualTo(60);
+            assertThat(props.rateLimit().perMinute(TenantPlan.PRO)).isEqualTo(600);
+            assertThat(props.rateLimit().authPerMinutePerIp()).isEqualTo(10);
         });
     }
 
@@ -31,18 +34,20 @@ class TenantDeskPropertiesTest {
         runner.withPropertyValues(
                         "tenantdesk.tenancy.header-name=X-Org",
                         "tenantdesk.rate-limit.enabled=false",
-                        "tenantdesk.rate-limit.default-requests-per-minute=30")
+                        "tenantdesk.rate-limit.free-plan-per-minute=30",
+                        "tenantdesk.rate-limit.pro-plan-per-minute=300")
                 .run(context -> {
                     TenantDeskProperties props = context.getBean(TenantDeskProperties.class);
                     assertThat(props.tenancy().headerName()).isEqualTo("X-Org");
                     assertThat(props.rateLimit().enabled()).isFalse();
-                    assertThat(props.rateLimit().defaultRequestsPerMinute()).isEqualTo(30);
+                    assertThat(props.rateLimit().perMinute(TenantPlan.FREE)).isEqualTo(30);
+                    assertThat(props.rateLimit().perMinute(TenantPlan.PRO)).isEqualTo(300);
                 });
     }
 
     @Test
     void invalidValuesFailStartup() {
-        runner.withPropertyValues("tenantdesk.rate-limit.default-requests-per-minute=0")
+        runner.withPropertyValues("tenantdesk.rate-limit.free-plan-per-minute=0")
                 .run(context -> assertThat(context).hasFailed());
         runner.withPropertyValues("tenantdesk.tenancy.header-name= ")
                 .run(context -> assertThat(context).hasFailed());

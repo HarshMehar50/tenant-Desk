@@ -25,6 +25,10 @@ public class Tenant extends BaseEntity {
     @Column(nullable = false, length = 20)
     private TenantStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private TenantPlan plan;
+
     protected Tenant() {
     }
 
@@ -32,6 +36,15 @@ public class Tenant extends BaseEntity {
         this.slug = slug;
         this.name = name;
         this.status = TenantStatus.ACTIVE;
+        this.plan = TenantPlan.FREE;
+    }
+
+    public TenantPlan getPlan() {
+        return plan;
+    }
+
+    public void changePlan(TenantPlan plan) {
+        this.plan = plan;
     }
 
     public String getSlug() {
