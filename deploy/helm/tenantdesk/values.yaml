@@ -1,4 +1,4 @@
-# Default values. Environment-specific overrides go in values-<env>.yaml.
+# Default values (production on EKS). Environment-specific overrides go in values-<env>.yaml.
 replicaCount: 2
 
 image:
@@ -15,6 +15,9 @@ serviceAccount:
 
 springProfile: prod
 
+# Actuator port: liveness/readiness probes and Prometheus. Not exposed by the Service or Ingress.
+managementPort: 8081
+
 # Plain (non-secret) environment variables passed to the container
 env:
   AWS_REGION: ap-south-1
@@ -26,11 +29,18 @@ env:
   REDIS_HOST: ""       # ElastiCache primary endpoint
   REDIS_PORT: "6379"
   REDIS_TLS: "true"
+  TRACING_SAMPLING_PROBABILITY: "0.1"
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318   # export traces (optional)
+
+# Name of an existing Kubernetes Secret whose keys become environment variables.
+# Not needed on AWS (credentials come from Secrets Manager); used by the kind setup.
+existingSecret: ""
 
 service:
   type: ClusterIP
   port: 80
   targetPort: 8080
+  nodePort: null       # only for type NodePort
 
 ingress:
   enabled: true
@@ -41,9 +51,17 @@ ingress:
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
     alb.ingress.kubernetes.io/ssl-redirect: "443"
-    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    # the ALB can only reach the API port, so it checks /readyz there (same check as the readiness probe)
+    alb.ingress.kubernetes.io/healthcheck-path: /readyz
     # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:000000000000:certificate/xxxx
     # external-dns.alpha.kubernetes.io/hostname: api.example.com
+
+metrics:
+  podAnnotations: true           # prometheus.io/* annotations on the pods
+  serviceMonitor:
+    enabled: false               # requires the Prometheus Operator CRDs
+    interval: 30s
+    labels: {}                   # e.g. release: kube-prometheus-stack
 
 resources:
   requests:
@@ -62,8 +80,22 @@ podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
+# spread replicas across availability zones
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: '{{ include "tenantdesk.name" . }}'
+        app.kubernetes.io/instance: '{{ .Release.Name }}'
+
+podAnnotations: {}
+
 podSecurityContext:
   runAsNonRoot: true
+  runAsUser: 10001               # matches the image's USER
+  runAsGroup: 10001
   seccompProfile:
     type: RuntimeDefault
 

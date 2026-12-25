@@ -15,6 +15,15 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.metrics.podAnnotations }}
+        # for Prometheus setups that discover pods by annotation
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.managementPort | quote }}
+        prometheus.io/path: /actuator/prometheus
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       labels:
         {{- include "tenantdesk.selectorLabels" . | nindent 8 }}
     spec:
@@ -22,6 +31,10 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: 45
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
       containers:
         - name: app
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
@@ -31,22 +44,32 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
+            # actuator: probes and Prometheus only; not part of the Service, so never reachable via the ALB
+            - name: management
+              containerPort: {{ .Values.managementPort }}
           envFrom:
             - configMapRef:
                 name: {{ include "tenantdesk.fullname" . }}
+            {{- if .Values.existingSecret }}
+            # credentials as environment variables (kind / non-AWS installs; prod reads Secrets Manager instead)
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+            {{- end }}
           startupProbe:
-            httpGet: { path: /actuator/health/liveness, port: http }
+            httpGet: { path: /actuator/health/liveness, port: management }
             periodSeconds: 5
-            failureThreshold: 30
+            failureThreshold: 36       # up to 3 minutes for migrations on first start
           livenessProbe:
-            httpGet: { path: /actuator/health/liveness, port: http }
+            httpGet: { path: /actuator/health/liveness, port: management }
             periodSeconds: 10
+            failureThreshold: 3
           readinessProbe:
-            httpGet: { path: /actuator/health/readiness, port: http }
+            httpGet: { path: /actuator/health/readiness, port: management }
             periodSeconds: 5
+            failureThreshold: 3
           lifecycle:
             preStop:
-              sleep: { seconds: 10 }   # let the ALB deregister the pod before shutdown
+              sleep: { seconds: 10 }   # let the load balancer deregister the pod before shutdown
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

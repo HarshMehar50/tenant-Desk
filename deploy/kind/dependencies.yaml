@@ -1,0 +1,108 @@
+# Backing services for the kind cluster only (on AWS these are RDS, ElastiCache and Secrets Manager).
+# The postgres-init ConfigMap is created by the up script from docker/postgres/init.sql,
+# the same file docker-compose and the tests use.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: tenantdesk-kind
+type: Opaque
+stringData:
+  # becomes environment variables in the app (values-kind.yaml: existingSecret). Development values only.
+  SPRING_DATASOURCE_USERNAME: tenantdesk_app
+  SPRING_DATASOURCE_PASSWORD: tenantdesk_app
+  SPRING_FLYWAY_USER: tenantdesk_owner
+  SPRING_FLYWAY_PASSWORD: tenantdesk_owner
+  TENANTDESK_AUTH_JWT_SECRET: kind-dev-signing-key-NOT-for-production-0123456789
+  TENANTDESK_AUTH_PLATFORMADMIN_USERNAME: admin
+  # BCrypt of "local-admin-password"
+  TENANTDESK_AUTH_PLATFORMADMIN_PASSWORDHASH: "{bcrypt}$2a$10$6ibmm8qNvdHy/CPkI3DYXOSeya3ynUF74a0pRBiuogoumFbtXDO5y"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - { name: POSTGRES_DB, value: tenantdesk }
+            - { name: POSTGRES_USER, value: tenantdesk_owner }
+            - { name: POSTGRES_PASSWORD, value: tenantdesk_owner }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "tenantdesk_owner", "-d", "tenantdesk"]
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector: { app: redis }
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }

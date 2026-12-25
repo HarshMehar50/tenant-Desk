@@ -18,6 +18,8 @@ Route 53 (api.<domain>) ──► ALB (HTTPS, ACM cert) ──► EKS: tenantdes
 | Tenant isolation | PostgreSQL row-level security, `app.current_tenant` set per transaction |
 | Schema | Flyway (`src/main/resources/db/migration`) |
 | Rate limiting | Bucket4j on Redis, one bucket per tenant |
+| Observability | Micrometer → Prometheus, OpenTelemetry tracing (OTLP), JSON logs with trace/request/tenant ids |
+| API docs | OpenAPI 3 via springdoc (`/v3/api-docs`, `/swagger-ui.html`) |
 | Secrets | AWS Secrets Manager via Spring Cloud AWS (`prod` profile) |
 | Deploy | Docker → ECR → EKS with the Helm chart in `deploy/helm/tenantdesk` |
 | Infra | Terraform in `infra/terraform` |
@@ -31,14 +33,15 @@ src/main/java/org/example/tenatdesk/
   ratelimit/   per-tenant rate limiting
   user/        users and roles within a tenant
   ticket/      helpdesk domain
-  common/      shared base classes, error handling
+  common/      shared base classes, error handling, business metrics
 src/main/resources/
   application.yml          shared config
   application-local.yml    docker-compose backing services
   application-prod.yml     EKS + Secrets Manager
   db/migration/            Flyway SQL
 docker/postgres/init.sql   creates the RLS-restricted app role locally
-deploy/helm/tenantdesk/    Deployment, Service, ALB Ingress, HPA, PDB, ServiceAccount (IRSA)
+deploy/helm/tenantdesk/    Deployment, Service, ALB Ingress, HPA, PDB, ServiceAccount (IRSA), ServiceMonitor
+deploy/kind/               local Kubernetes: kind cluster, in-cluster Postgres/Redis, up/down scripts
 infra/terraform/           VPC, EKS, RDS, ElastiCache, Secrets, Route 53, ACM (skeleton)
 ```
 
@@ -50,6 +53,7 @@ Prerequisites: JDK 21, Docker Desktop.
 docker compose up -d          # Postgres 17 + Redis 7
 ./mvnw spring-boot:run        # runs with the "local" profile
 curl localhost:8080/actuator/health
+# API docs: http://localhost:8080/swagger-ui.html
 ```
 
 Tests use Testcontainers, so Docker must be running: `./mvnw verify`.
@@ -174,6 +178,54 @@ down, the cache falls back to the database.
 per run (`TestcontainersConfiguration`). At most 4 Spring contexts are kept alive (`src/test/resources/spring.properties`),
 which keeps memory in check. Tests never assume an empty database: each creates its own uniquely named tenants.
 
+## Observability
+
+| Signal | Where |
+|---|---|
+| Health | `/actuator/health/liveness` and `/readiness` (actuator port). `/livez` and `/readyz` on the API port, for the ALB. Readiness checks the database only, not Redis, because Redis failures fail open. |
+| Metrics | `/actuator/prometheus`: HTTP latency histograms (p95/p99), JVM, Hikari, cache, plus `tenantdesk_auth_logins_total`, `tenantdesk_tickets_opened_total`, `tenantdesk_ratelimit_rejected_total` and `tenantdesk_ratelimit_unavailable_total`. Every series carries `application="tenantdesk"`. |
+| Traces | Micrometer Tracing + OpenTelemetry. W3C `traceparent` is propagated. Spans are exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Sampling defaults to 10% (100% locally); change it with `TRACING_SAMPLING_PROBABILITY`. |
+| Logs | Every line carries `[traceId,requestId,tenantId]`. In prod they're ECS JSON for CloudWatch / Fluent Bit. |
+
+- **Actuator port.** In Kubernetes the actuator runs on port **8081** (`MANAGEMENT_SERVER_PORT`). The Service and
+  Ingress only expose 8080, so metrics are never reachable from the internet. On that internal port
+  `/actuator/prometheus` needs no token, so Prometheus can scrape it. Everywhere else, and for every other actuator
+  endpoint, a platform-admin token is required.
+- **No tenant id labels on metrics.** One series per tenant wouldn't scale. Per-tenant analysis goes through the
+  logs, which carry the tenant id, or the database.
+- **API docs.** `/v3/api-docs` and `/swagger-ui.html` are public in local and kind. They're off in prod unless
+  `SPRINGDOC_ENABLED=true`.
+
+## Running on Kubernetes locally (kind)
+
+Prerequisites: Docker, [kind](https://kind.sigs.k8s.io), kubectl and helm (`winget install Kubernetes.kind Helm.Helm`).
+
+```powershell
+.\deploy\kind\up.ps1      # or deploy/kind/up.sh. Re-run after code changes.
+.\deploy\kind\down.ps1    # delete the cluster
+```
+
+The script:
+1. Creates a one-node kind cluster that maps NodePort 30080 to `localhost:8080`.
+2. Builds the image and loads it into the cluster.
+3. Starts Postgres (using the same `init.sql`) and Redis in the cluster.
+4. Installs the chart with `values-kind.yaml`: 2 replicas, credentials from the `tenantdesk-kind` Secret instead of
+   Secrets Manager, no ALB and no HPA.
+
+Then:
+
+```bash
+curl localhost:8080/readyz
+kubectl port-forward deploy/tenantdesk-tenantdesk 8081   # then http://localhost:8081/actuator/prometheus
+```
+
+## Container image
+
+`docker build -t tenantdesk .` produces a multi-stage, layered image:
+- **Runtime:** Temurin 21 JRE, running as non-root UID 10001. The UID is numeric so Kubernetes `runAsNonRoot` can verify it.
+- **Filesystem:** the root filesystem can be read-only; `/tmp` is an emptyDir.
+- **Memory:** the heap is set to 75% of the container's memory limit, and the JVM exits on out-of-memory so Kubernetes restarts it.
+
 ## Deploying (once infra exists)
 
 ```bash
@@ -182,7 +234,8 @@ helm upgrade --install tenantdesk deploy/helm/tenantdesk \
   -f deploy/helm/tenantdesk/values-dev.yaml --set image.tag=<tag>
 ```
 
-Cluster add-ons the chart depends on: AWS Load Balancer Controller, metrics-server (for the HPA), and optionally external-dns.
+Cluster add-ons the chart depends on: AWS Load Balancer Controller, metrics-server (for the HPA), and optionally
+external-dns and kube-prometheus-stack. For the last one, set `metrics.serviceMonitor.enabled=true`.
 
 ## Roadmap
 
@@ -191,6 +244,6 @@ Cluster add-ons the chart depends on: AWS Load Balancer Controller, metrics-serv
 3. Authentication (Spring Security + JWT / Cognito)
 4. Tickets, comments, users
 5. ~~Per-tenant rate limiting (Bucket4j + Redis), plan-based limits, Redis caching~~ (done)
-6. Observability, OpenAPI, Docker image, Helm on kind
+6. ~~Observability, OpenAPI, Docker image, Helm on kind~~ (done)
 7. Terraform for the AWS infrastructure
 8. CI/CD (build → ECR → helm upgrade) and load testing

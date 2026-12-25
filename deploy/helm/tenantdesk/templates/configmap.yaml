@@ -6,6 +6,7 @@ metadata:
     {{- include "tenantdesk.labels" . | nindent 4 }}
 data:
   SPRING_PROFILES_ACTIVE: {{ .Values.springProfile | quote }}
+  MANAGEMENT_SERVER_PORT: {{ .Values.managementPort | quote }}
   {{- range $k, $v := .Values.env }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}

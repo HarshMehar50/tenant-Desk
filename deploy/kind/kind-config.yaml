@@ -1,0 +1,11 @@
+# Local Kubernetes cluster for trying the Helm chart: kind create cluster --config deploy/kind/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: tenantdesk
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # the app's NodePort Service (values-kind.yaml) -> http://localhost:8080 on your machine
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP
