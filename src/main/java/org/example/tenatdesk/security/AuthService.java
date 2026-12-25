@@ -2,6 +2,7 @@ package org.example.tenatdesk.security;
 
 import org.example.tenatdesk.common.error.ApiException;
 import org.example.tenatdesk.common.error.ErrorCode;
+import org.example.tenatdesk.common.metrics.TenantDeskMetrics;
 import org.example.tenatdesk.config.AuthProperties;
 import org.example.tenatdesk.security.dto.LoginRequest;
 import org.example.tenatdesk.security.dto.PlatformLoginRequest;
@@ -18,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Checks credentials and issues tokens.
@@ -34,11 +36,13 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final AuthProperties.PlatformAdmin platformAdmin;
+    private final TenantDeskMetrics metrics;
     /** Compared against when there is no real hash, to keep timing the same. */
     private final String dummyHash;
 
     public AuthService(TenantRepository tenants, UserRepository users, PasswordEncoder passwordEncoder,
-                       TokenService tokenService, AuthProperties properties) {
+                       TokenService tokenService, AuthProperties properties, TenantDeskMetrics metrics) {
+        this.metrics = metrics;
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
@@ -48,6 +52,25 @@ public class AuthService {
     }
 
     public TokenResponse login(LoginRequest request) {
+        return counted("user", () -> authenticate(request));
+    }
+
+    public TokenResponse platformLogin(PlatformLoginRequest request) {
+        return counted("platform", () -> authenticatePlatformAdmin(request));
+    }
+
+    private TokenResponse counted(String type, Supplier<TokenResponse> attempt) {
+        try {
+            TokenResponse token = attempt.get();
+            metrics.login(type, true);
+            return token;
+        } catch (ApiException ex) {
+            metrics.login(type, false);
+            throw ex;
+        }
+    }
+
+    private TokenResponse authenticate(LoginRequest request) {
         Optional<Tenant> tenant = tenants.findBySlug(request.tenant().strip().toLowerCase(Locale.ROOT));
         if (tenant.isEmpty()) {
             passwordEncoder.matches(request.password(), dummyHash);
@@ -69,7 +92,7 @@ public class AuthService {
         return tokenService.issueForUser(user.get());
     }
 
-    public TokenResponse platformLogin(PlatformLoginRequest request) {
+    private TokenResponse authenticatePlatformAdmin(PlatformLoginRequest request) {
         if (!platformAdmin.isConfigured()) {
             passwordEncoder.matches(request.password(), dummyHash);
             throw invalidCredentials();

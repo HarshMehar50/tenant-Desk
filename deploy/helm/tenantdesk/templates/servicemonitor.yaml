@@ -1,0 +1,38 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+# For the Prometheus Operator (kube-prometheus-stack). A separate Service exposes only the management
+# port inside the cluster, so the public Service/Ingress never route to the actuator.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tenantdesk.fullname" . }}-metrics
+  labels:
+    {{- include "tenantdesk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "tenantdesk.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: management
+      port: {{ .Values.managementPort }}
+      targetPort: management
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "tenantdesk.fullname" . }}
+  labels:
+    {{- include "tenantdesk.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "tenantdesk.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: management
+      path: /actuator/prometheus
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}

@@ -1,0 +1,47 @@
+# Local kind cluster (deploy/kind). Postgres and Redis run in the cluster; credentials come from the
+# tenantdesk-kind Secret instead of AWS Secrets Manager. No profile file is needed: everything is env vars.
+replicaCount: 2                   # two pods sharing one Redis: rate limits and cache are cluster-wide
+
+image:
+  repository: tenantdesk
+  tag: dev
+  pullPolicy: Never               # loaded into the cluster with `kind load docker-image`
+
+serviceAccount:
+  create: true
+
+springProfile: kind
+
+env:
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tenantdesk
+  SPRING_DATA_REDIS_HOST: redis
+  SPRING_DATA_REDIS_PORT: "6379"
+  TRACING_SAMPLING_PROBABILITY: "1.0"
+  SPRINGDOC_ENABLED: "true"
+
+existingSecret: tenantdesk-kind
+
+service:
+  type: NodePort
+  port: 80
+  targetPort: 8080
+  nodePort: 30080                 # mapped to localhost:8080 by kind-config.yaml
+
+ingress:
+  enabled: false                  # no ALB locally; the NodePort is enough
+
+autoscaling:
+  enabled: false                  # kind has no metrics-server by default
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+topologySpreadConstraints: []     # single node
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 640Mi

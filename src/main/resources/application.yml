@@ -39,6 +39,8 @@ server:
   forward-headers-strategy: framework   # trust X-Forwarded-* from the ALB
 
 management:
+  # In Kubernetes the actuator runs on its own port (MANAGEMENT_SERVER_PORT=8081, set by the Helm chart):
+  # probes and Prometheus reach it inside the cluster, but the Service/Ingress only expose 8080.
   endpoints:
     web:
       exposure:
@@ -47,11 +49,44 @@ management:
     health:
       probes:
         enabled: true             # /actuator/health/liveness and /readiness for k8s
+        add-additional-paths: true # also /livez and /readyz on the main port
       show-details: never
+      group:
+        # Ready = can serve requests = the database answers. Redis is left out on purpose:
+        # cache and rate limiting fail open, so a Redis outage must not take every pod out of the load balancer.
+        readiness:
+          include: readinessState,db
+  info:
+    env:
+      enabled: false
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true  # latency histograms -> p95/p99 in Prometheus
+  otlp:
+    metrics:
+      export:
+        enabled: false            # metrics are pulled by Prometheus, not pushed
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  # Spans are exported only when an OTLP endpoint is configured, e.g. OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+  # (standard OTEL_* environment variables are honoured). Without one, trace ids still appear in logs.
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  default-produces-media-type: application/json
+  paths-to-match: /api/**
 
 logging:
   pattern:
-    correlation: "[%X{requestId:-},%X{tenantId:-}] "   # request id and tenant id on every console log line
+    # trace id, request id and tenant id on every console log line
+    correlation: "[%X{traceId:-},%X{requestId:-},%X{tenantId:-}] "
 
 # Application-specific settings, bound to config/TenantDeskProperties
 tenantdesk:
@@ -64,6 +99,11 @@ tenantdesk:
       - /api/auth/**
       - /api/signup
       - /error
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /livez
+      - /readyz
   auth:
     jwt:
       # secret: no default on purpose; set per profile (prod: from AWS Secrets Manager)

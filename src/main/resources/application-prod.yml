@@ -40,6 +40,18 @@ tenantdesk:
       username: ${platform-admin-username:}
       password-hash: ${platform-admin-password-hash:}
 
+management:
+  endpoint:
+    health:
+      show-details: never
+
+# API docs are off in production unless explicitly enabled (SPRINGDOC_ENABLED=true)
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
 logging:
   structured:
     format:

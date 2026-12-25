@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.example.tenatdesk.common.error.ApiException;
 import org.example.tenatdesk.common.error.ErrorCode;
+import org.example.tenatdesk.common.metrics.TenantDeskMetrics;
 import org.example.tenatdesk.config.TenantDeskProperties;
 import org.example.tenatdesk.tenant.TenantFilter;
 import org.example.tenatdesk.tenant.TenantSnapshot;
@@ -38,9 +39,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimiter limiter;
     private final TenantDeskProperties.RateLimit limits;
     private final HandlerExceptionResolver exceptionResolver;
+    private final TenantDeskMetrics metrics;
 
     public RateLimitFilter(RateLimiter limiter, TenantDeskProperties.RateLimit limits,
-                           HandlerExceptionResolver exceptionResolver) {
+                           HandlerExceptionResolver exceptionResolver, TenantDeskMetrics metrics) {
+        this.metrics = metrics;
         this.limiter = limiter;
         this.limits = limits;
         this.exceptionResolver = exceptionResolver;
@@ -61,6 +64,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             response.setHeader(REMAINING_HEADER, String.valueOf(decision.remaining()));
         }
         if (!decision.allowed()) {
+            metrics.rateLimited(target.scope(), target.plan());
             response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
             exceptionResolver.resolveException(request, response, null, new ApiException(ErrorCode.RATE_LIMITED,
                     "Too many requests; retry in %d seconds".formatted(decision.retryAfterSeconds())));
@@ -72,14 +76,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private Target target(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if (HttpMethod.POST.matches(request.getMethod()) && AUTH_PATHS.contains(path)) {
-            return new Target("auth-ip:" + request.getRemoteAddr(), limits.authPerMinutePerIp());
+            return new Target("auth-ip:" + request.getRemoteAddr(), limits.authPerMinutePerIp(), "auth", "none");
         }
         if (request.getAttribute(TenantFilter.TENANT_ATTRIBUTE) instanceof TenantSnapshot tenant) {
-            return new Target("tenant:" + tenant.id(), limits.perMinute(tenant.plan()));
+            return new Target("tenant:" + tenant.id(), limits.perMinute(tenant.plan()), "tenant", tenant.plan().name());
         }
         return null;
     }
 
-    private record Target(String key, int perMinute) {
+    private record Target(String key, int perMinute, String scope, String plan) {
     }
 }

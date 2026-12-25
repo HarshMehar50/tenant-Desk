@@ -1,5 +1,6 @@
 package org.example.tenatdesk.ticket;
 
+import org.example.tenatdesk.common.metrics.TenantDeskMetrics;
 import org.example.tenatdesk.audit.AuditAction;
 import org.example.tenatdesk.audit.AuditEventResponse;
 import org.example.tenatdesk.audit.AuditService;
@@ -53,9 +54,12 @@ public class TicketService {
     private final UserRepository users;
     private final AuditService audit;
     private final Clock clock;
+    private final TenantDeskMetrics metrics;
 
     public TicketService(TicketRepository tickets, TicketCommentRepository comments, TicketNumberAllocator numbers,
-                         UserService userService, UserRepository users, AuditService audit, Clock clock) {
+                         UserService userService, UserRepository users, AuditService audit, Clock clock,
+                         TenantDeskMetrics metrics) {
+        this.metrics = metrics;
         this.tickets = tickets;
         this.comments = comments;
         this.numbers = numbers;
@@ -74,6 +78,7 @@ public class TicketService {
         Ticket ticket = tickets.save(new Ticket(numbers.next(), request.subject().strip(),
                 request.description().strip(), priority, requester));
         audit.record(AuditAction.TICKET_CREATED, AUDIT_ENTITY, ticket.getId());
+        metrics.ticketCreated(priority.name());
         return TicketResponse.from(ticket);
     }
 

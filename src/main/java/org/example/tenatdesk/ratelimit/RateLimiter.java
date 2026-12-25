@@ -11,6 +11,7 @@ import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.codec.RedisCodec;
 import io.lettuce.core.codec.StringCodec;
+import org.example.tenatdesk.common.metrics.TenantDeskMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -36,11 +37,13 @@ public class RateLimiter implements DisposableBean {
     static final String KEY_PREFIX = "tenantdesk:rl:";
 
     private final LettuceConnectionFactory connectionFactory;
+    private final TenantDeskMetrics metrics;
     private volatile ProxyManager<String> proxyManager;
     private volatile StatefulRedisConnection<String, byte[]> connection;
 
-    public RateLimiter(LettuceConnectionFactory connectionFactory) {
+    public RateLimiter(LettuceConnectionFactory connectionFactory, TenantDeskMetrics metrics) {
         this.connectionFactory = connectionFactory;
+        this.metrics = metrics;
     }
 
     /**
@@ -59,6 +62,7 @@ public class RateLimiter implements DisposableBean {
             return Decision.rejected(perMinute, retryAfter);
         } catch (RuntimeException ex) {
             log.warn("Rate limiter unavailable, allowing request: {}", ex.toString());
+            metrics.rateLimiterUnavailable();
             return Decision.notApplied();
         }
     }

@@ -1,5 +1,7 @@
 package org.example.tenatdesk.security;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.example.tenatdesk.security.dto.LoginRequest;
 import org.example.tenatdesk.security.dto.PlatformLoginRequest;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/auth")
+@Tag(name = "Authentication")
+@SecurityRequirements   // public: no token needed
 public class AuthController {
 
     private final AuthService authService;
